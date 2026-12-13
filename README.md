@@ -1,6 +1,6 @@
 # Joyfully Accepts
 
-[![Version](https://img.shields.io/badge/version-2.7.5-c2410c)](https://github.com/codeglobally/joyfully-accepts/releases)
+[![Version](https://img.shields.io/badge/version-2.8.0-c2410c)](https://github.com/codeglobally/joyfully-accepts/releases)
 [![Tests](https://github.com/codeglobally/joyfully-accepts/actions/workflows/tests.yml/badge.svg)](https://github.com/codeglobally/joyfully-accepts/actions/workflows/tests.yml)
 [![Security](https://github.com/codeglobally/joyfully-accepts/actions/workflows/security.yml/badge.svg)](SECURITY.md)
 [![WCAG 2.1 AA](https://img.shields.io/badge/WCAG_2.1-AA-2e7d32)](#accessibility)
@@ -40,6 +40,7 @@ It's plain PHP with a SQLite database: no frameworks, no build step, no external
 - **Their own language:** nine to choose from (see [Languages](#languages)). Each guest gets their browser's language on their first visit, can switch from the globe at the top or in the footer, and keeps it: their page, their RSVP and every email you send them. Arabic reads right to left.
 - Code entry page with your photo and names. The date stays hidden until a guest enters their code (or show it with `DATE_ON_HOME_PAGE`). The code fills in automatically from the invitation link.
 - RSVP: *Joyfully accepts / Regretfully declines / Not sure yet*, choosing **who's coming** per person ("Sarah & Tom Jones" gets a tick box each), or a number for "The Smith Family".
+- **Plus-ones:** "Bob + guest" or "Bob +1" gives one, "Bob +2" (or "+ 2 guests", "plus 3", up to 10) gives several. Guests can name them when they reply, all, some or none, and change the names later; you see the names in admin and on the caterer's list.
 - Dietary requirements per person, picked from a list or typed in, shown as removable chips.
 - Content sections you write (the day, where to stay, travel, FAQs…), collapsible, with each guest's open/closed choice remembered.
 - **Add to calendar** (Apple/Outlook file with reminders, Google Calendar, Outlook.com).

@@ -131,6 +131,7 @@ same('relations are first names', 'Uncle Bob', first_names('Uncle Bob'));
 same('relation with a surname', 'Uncle Bob', first_names('Uncle Bob Jones'));
 same('family names left alone', 'The Okafor Family', first_names('The Okafor Family'));
 same('plus-one kept', 'Bob + guest', first_names('Bob Hope + guest'));
+same('no surname made up from "2 guests"', 'Bob <strong class="surname">Hope</strong> + 2 guests', name_html('Bob Hope + 2 guests'));
 same('surname particles', 'Anna', first_names('Anna van der Berg'));
 same('Irish surname', 'Seán', first_names('Seán Ó Briain'));
 same('single names unchanged', 'Gran', first_names('Gran'));
@@ -144,6 +145,29 @@ same('avatar initials', ['SJ', 'A', 'ÉO', '?'], [initials('Sam Jones'), initial
 same('a typed greeting wins', 'Granny Pat', greeting_name(['name' => 'Pat Jones', 'greeting_style' => 'first', 'greeting' => 'Granny Pat']));
 [, $mailText, $mailHtml] = render_invite(['name' => 'Sarah Jones', 'greeting_style' => 'first', 'code' => 'K7MPX4QR'], mail_settings());
 check('emails use the greeting for {name}', strpos($mailText, 'Dear Sarah,') === 0 && strpos($mailHtml, 'Dear Sarah,') !== false);
+
+section('Plus-ones');
+same('+1 and + guest: one place, as before', [['Bob', 'Guest'], ['Bob', 'Guest']], [party_members('Bob +1'), party_members('Bob + guest')]);
+same('+2: two places', ['Bob', 'Guest', 'Guest 2'], party_members('Bob +2'));
+same('...written other ways', [['Bob', 'Guest', 'Guest 2', 'Guest 3'], ['Bob', 'Guest', 'Guest 2']], [party_members('Bob plus 3'), party_members('Bob + 2 guests')]);
+same('a couple with plus-ones', ['Sarah', 'Tom Jones', 'Guest', 'Guest 2'], party_members('Sarah & Tom Jones +2'));
+same('titles still borrow the surname past a plus-one', ['Mr Smith', 'Mrs Smith', 'Guest'], party_members('Mr & Mrs Smith + guest'));
+same('more than 10 isn\'t taken as plus-ones', ['Bob', '11'], party_members('Bob +11'));
+same('greetings leave plus-ones out', ['Bob', 'Sarah & Tom Jones', 'Sarah & Tom'],
+    [greeting_name(['name' => 'Bob +2']), greeting_name(['name' => 'Sarah & Tom Jones + guest', 'greeting_style' => 'full']),
+     greeting_name(['name' => 'Sarah & Tom Jones +2', 'greeting_style' => 'first'])]);
+same('plus-one names are tidied', ['Sam Lee', '', ''], [clean_plus_name("  Sam \n Lee "), clean_plus_name(['x']), clean_plus_name("\t")]);
+same('...and kept to 60 characters', 60, mb_strlen(clean_plus_name(str_repeat('é', 80))));
+$plusGuest = ['name' => 'Bob +2', 'plus_names' => json_encode(['Guest' => 'Sam', 'Guest 2' => '', 'Bob' => 'not a place'])];
+same('only plus-one places keep names', ['Guest' => 'Sam', 'Guest 2' => ''], plus_names($plusGuest));
+same('named plus-ones go by their name, unnamed ones are numbered', ['Sam', 'Guest 2', 'Bob'],
+    array_map(fn($m) => person_label($plusGuest, $m), ['Guest', 'Guest 2', 'Bob']));
+same('a single unnamed plus-one is just "Guest"', 'Guest', person_label(['name' => 'Bob +1'], 'Guest'));
+same('...in the guest\'s language', ['Acompañante 2', 'Gwestai'], [in_language('es', fn() => person_label($plusGuest, 'Guest 2')), in_language('cy', fn() => person_label(['name' => 'Bob +1'], 'Guest'))]);
+same('dietary summary uses plus-ones\' names', 'Sam: Vegan', dietary_summary(['name' => 'Bob +2', 'attending' => RSVP_YES, 'attendees' => json_encode(['Bob', 'Guest']),
+    'plus_names' => json_encode(['Guest' => 'Sam']), 'dietary' => json_encode([['name' => 'Bob', 'needs' => ''], ['name' => 'Guest', 'needs' => 'Vegan'], ['name' => 'Guest 2', 'needs' => 'Halal']])]));
+$hcPlus = headcount([['name' => 'Bob +2', 'attending' => RSVP_YES, 'attendees' => json_encode(['Bob', 'Guest'])], ['name' => 'Ann + guest', 'attending' => null]]);
+same('headcount counts plus-ones as people', [3, 1], [$hcPlus['plus_ones_offered'], $hcPlus['plus_ones_coming']]);
 
 section('Passkeys');
 same('base64url round trip', "\x00\xff\xfe binary", b64url_decode(b64url_encode("\x00\xff\xfe binary")));
@@ -838,6 +862,40 @@ foreach ($argv as $arg) {
     $after = $fresh('/admin.php?tab=guests');
     check('a password reset still asks for their passkey', strpos($after, 'with your passkey.') !== false && strpos($after, 'Invitations (') === false);
     @unlink($jar4);
+
+    // A "+2" invitation: name some plus-ones (or not) when replying.
+    $plusCode = generate_code();
+    db()->prepare('INSERT INTO guests (code, name) VALUES (?, ?)')->execute([$plusCode, 'Pat Jones +2']);
+    $jar5 = tempnam(sys_get_temp_dir(), 'jar');
+    $asPlus = function (string $path, ?array $post = null) use ($base, $jar5) {
+        $ch = curl_init($base . $path);
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_COOKIEJAR => $jar5, CURLOPT_COOKIEFILE => $jar5, CURLOPT_FOLLOWLOCATION => true]);
+        if ($post !== null) {
+            curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($post));
+        }
+        return (string)curl_exec($ch);
+    };
+    $plusPage = $asPlus('/?code=' . $plusCode);
+    if (strpos($plusPage, 'name="attending"') === false) {
+        $plusPage = $asPlus('/', ['csrf' => $csrf($plusPage), 'code' => $plusCode]);
+    }
+    check('a +2 invitation offers two plus-ones, each with a name box', substr_count($plusPage, 'class="plus-name"') === 2
+        && strpos($plusPage, 'name="plus_name[1]"') !== false && strpos($plusPage, 'name="plus_name[2]"') !== false);
+    $asPlus('/guest.php', ['csrf' => $csrf($plusPage), 'attending' => 'yes', 'coming' => ['0', '1', '2'], 'notify' => '1',
+        'plus_name' => ['1' => '  Sam <b>Lee</b> ', '2' => ''], 'diet' => ['1' => ['Vegan']]]);
+    $plusRow = db()->query('SELECT * FROM guests WHERE code = ' . db()->quote($plusCode))->fetch();
+    same('plus-one names saved, partly filled in is fine', ['Guest' => 'Sam <b>Lee</b>', 'Guest 2' => ''], plus_names($plusRow));
+    same('...and the reply keeps all three', ['Pat Jones', 'Guest', 'Guest 2'], attendees($plusRow)['names']);
+    $plusPage = $asPlus('/guest.php');
+    check('the page shows the name, escaped, and keeps it for next time', strpos($plusPage, 'value="Sam &lt;b&gt;Lee&lt;/b&gt;"') !== false
+        && strpos($plusPage, '<b>Lee</b>') === false);
+    $adminGuests = $get('/admin.php?tab=guests')['body'];
+    check('admin sees the plus-one\'s name, escaped', strpos($adminGuests, 'Sam &lt;b&gt;Lee&lt;/b&gt;') !== false && strpos($adminGuests, '<b>Lee</b>') === false);
+    $asPlus('/guest.php', ['csrf' => $csrf($plusPage), 'attending' => 'yes', 'coming' => ['0', '1'], 'notify' => '1', 'plus_name' => ['1' => '', '2' => 'Alex']]);
+    $plusRow = db()->query('SELECT * FROM guests WHERE code = ' . db()->quote($plusCode))->fetch();
+    same('names can be changed or cleared later', ['Guest' => '', 'Guest 2' => 'Alex'], plus_names($plusRow));
+    db()->prepare('DELETE FROM guests WHERE code = ?')->execute([$plusCode]);
+    @unlink($jar5);
     // The owner can switch anyone's feedback emails on the People tab; no one else can.
     $kimId = (int)users_db()->query("SELECT id FROM users WHERE username = 'kim'")->fetchColumn();
     $people = $get('/admin.php?tab=people');

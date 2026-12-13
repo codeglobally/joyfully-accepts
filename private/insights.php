@@ -40,12 +40,12 @@ function headcount(array $guests): array
     foreach ($guests as $g) {
         $status = rsvp_status($g);
         $members = party_members($g['name']);
-        $h['plus_ones_offered'] += in_array('Guest', $members, true) ? 1 : 0;
+        $h['plus_ones_offered'] += count(array_filter($members, 'is_plus_place'));
         if ($status === 'yes') {
             $who = attendees($g);
             $h['confirmed'] += $who['count'];
             $h['confirmed_exact'] = $h['confirmed_exact'] && $who['known'];
-            $h['plus_ones_coming'] += in_array('Guest', $who['names'], true) ? 1 : 0;
+            $h['plus_ones_coming'] += count(array_filter($who['names'], 'is_plus_place'));
         } elseif ($status === 'maybe') {
             $h['maybe'] += party_count($g)[0];
         } elseif ($status === 'waiting') {
@@ -80,7 +80,7 @@ function catering_rows(array $guests): array
             }
             $person = $entry['name'] === 'Your party'
                 ? ($who['known'] ? t('admin.ins.party_of', ['name' => $g['name'], 'count' => $who['count']]) : $g['name'])
-                : $entry['name'];
+                : person_label($g, (string)$entry['name']);   // a plus-one's name, or "Guest 2" (the invitation is beside it)
             $rows[] = [
                 'person' => $person,
                 'invitation' => $g['name'],

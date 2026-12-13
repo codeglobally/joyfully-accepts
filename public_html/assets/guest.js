@@ -235,6 +235,16 @@ function phrase(key, text) {
   sync();
 })();
 
+// A plus-one's name, as it's typed, also labels their tick box and dietary row.
+document.querySelectorAll('.plus-name[data-person]').forEach(function (field) {
+  field.addEventListener('input', function () {
+    var name = field.value.trim() || field.dataset.unnamed;
+    document.querySelectorAll('[data-person-label="' + field.dataset.person + '"]').forEach(function (label) {
+      label.textContent = name;
+    });
+  });
+});
+
 // Collapsible cards: the double-chevron in each heading opens and closes the
 // card, and each guest's choices are remembered in this browser.
 (function () {

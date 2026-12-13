@@ -976,8 +976,8 @@ if (isset($_GET['export'])) {
         $who = attendees($g);
         fputcsv($out, [csv_cell($g['name']), csv_cell($g['email']), $g['code'], invite_link($g['code']),
             ['yes' => 'yes', 'no' => 'no', 'maybe' => 'not sure yet', 'waiting' => ''][$status], $g['responded_at'], $g['invited_at'],
-            implode(' / ', party_members($g['name'])) ?: 'unknown',
-            $status === 'yes' ? csv_cell(implode(' / ', $who['names']) ?: 'party of ' . $who['count']) : '',
+            csv_cell(implode(' / ', array_map(fn($m) => person_label($g, $m), party_members($g['name'])))) ?: 'unknown',
+            $status === 'yes' ? csv_cell(implode(' / ', array_map(fn($m) => person_label($g, $m), $who['names'])) ?: 'party of ' . $who['count']) : '',
             $status === 'yes' ? ($who['known'] ? $who['count'] : '') : '',
             $status === 'yes' ? csv_cell(dietary_summary($g)) : '',
             (int)$g['notify'] === 1 ? 'yes' : 'no', csv_cell(greeting_name($g))], ',', '"', '');
@@ -1129,9 +1129,9 @@ $myUsername = $me['id'] ? (string)(find_user((int)$me['id'])['username'] ?? '') 
         <p class="edit-title"><?= th('admin.edit.title', ['name' => $g['name']]) ?> <span class="hint"><?= th('admin.edit.code_same', ['code' => $g['code']]) ?></span></p>
         <p class="hint edit-people">
           <?php $members = party_members($g['name']); ?>
-          <?= $members ? th('admin.edit.boxes', ['names' => join_names($members)]) : th('admin.edit.one_box') ?>
+          <?= $members ? th('admin.edit.boxes', ['names' => join_names(array_map(fn($m) => person_label($g, $m), $members))]) : th('admin.edit.one_box') ?>
           <?= t_html('admin.edit.separators', ['amp' => '<bdi><code>&amp;</code></bdi>', 'comma' => '<bdi><code>,</code></bdi>',
-              'and' => '<bdi><code>' . th('admin.edit.and_word') . '</code></bdi>', 'plus' => '<bdi dir="ltr"><code>+ guest</code></bdi>']) ?>
+              'and' => '<bdi><code>' . th('admin.edit.and_word') . '</code></bdi>', 'plus' => '<bdi dir="ltr"><code>+ guest</code></bdi>', 'plus_n' => '<bdi dir="ltr"><code>+2</code></bdi>']) ?>
         </p>
         <label><?= th('admin.field.name') ?><input type="text" name="name" value="<?= h($g['name']) ?>" required autofocus></label>
         <label><?= th('admin.field.email') ?><input type="text" name="email" value="<?= h($g['email']) ?>" placeholder="<?= th('admin.field.optional') ?>"
@@ -1201,7 +1201,8 @@ $myUsername = $me['id'] ? (string)(find_user((int)$me['id'])['username'] ?? '') 
             <td class="select-cell"><input type="checkbox" name="ids[]" value="<?= (int)$g['id'] ?>" form="bulk" aria-label="<?= th('admin.guests.select', ['name' => $g['name']]) ?>"
               data-sendable="<?= sendable_emails($g['email']) ? '1' : '0' ?>" data-sent="<?= $g['invited_at'] ? '1' : '0' ?>"></td>
             <td class="name-cell"><?= name_html($g['name']) ?>
-              <?php if (greeting_name($g) !== $g['name']): ?><span class="greeted-as"><?= th('admin.guests.greeted_as', ['name' => greeting_name($g)]) ?></span><?php endif; ?></td>
+              <?php if (greeting_name($g) !== $g['name']): ?><span class="greeted-as"><?= th('admin.guests.greeted_as', ['name' => greeting_name($g)]) ?></span><?php endif; ?>
+              <?php $named = array_values(array_filter(plus_names($g), fn($n) => $n !== '')); if ($named): ?><span class="greeted-as"><?= th('admin.guests.plus_names', ['names' => join_names($named)]) ?></span><?php endif; ?></td>
             <td class="email-cell">
               <?php foreach (email_list($g['email']) as $address): ?>
                 <span class="email-address" dir="ltr"><?= h($address) ?><?php if (!valid_email($address)): ?> <span class="pill no" dir="auto"><?= th('admin.guests.check_address') ?></span><?php endif; ?></span>
@@ -1225,7 +1226,8 @@ $myUsername = $me['id'] ? (string)(find_user((int)$me['id'])['username'] ?? '') 
             <td>
               <span class="pill <?= $status ?>"><?= $status === 'waiting' ? '—' : th('admin.status.' . $status) ?></span>
               <?php if ($status === 'yes' && $invited > 1 && $who['count'] < $invited): ?>
-                <span class="who" title="<?= h(implode(', ', $who['names'])) ?>"><?= th('admin.guests.some_coming', ['count' => $who['count'], 'invited' => $invited, 'names' => join_names($who['names'])]) ?></span>
+                <?php $whoNames = array_map(fn($m) => person_label($g, $m), $who['names']); ?>
+                <span class="who" title="<?= h(implode(', ', $whoNames)) ?>"><?= th('admin.guests.some_coming', ['count' => $who['count'], 'invited' => $invited, 'names' => join_names($whoNames)]) ?></span>
               <?php elseif ($status === 'yes' && !$invited): ?>
                 <span class="who"><?= $who['known'] ? th('admin.guests.n_coming', ['count' => $who['count']]) : th('admin.guests.number_unknown') ?></span>
               <?php endif; ?>
