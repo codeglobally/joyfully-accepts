@@ -2,6 +2,12 @@
 
 What changed in each version. The site uses [semantic versioning](https://semver.org): MAJOR when site owners must do something to upgrade, MINOR for anything new, PATCH for fixes and small tweaks. Every change bumps the version.
 
+## 2.8.0
+
+- **More than one plus-one:** "Bob +2", "Bob + 2 guests" or "Bob plus 3" (up to 10) now gives that many guests. Before, the number was taken as a person called "2". "+1" and "+ guest" work as before.
+- **Naming plus-ones:** when replying, guests can give each plus-one's name (all, some or none) and change it later. The names label their tick box and dietary choices, and show in admin (under the invitation and in who's coming), on the caterer's list, in the guest CSV, and the Insights plus-one count now counts people rather than invitations.
+- Greetings leave plus-ones out: "Dear Bob", not "Dear Bob +1".
+
 ## 2.7.5
 
 - Spanish and French invitation subjects and taglines no longer assume a guest's gender: *Te invitamos* and *Invitation* (were *Estás invitado* and *Vous êtes invités*).

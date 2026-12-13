@@ -25,7 +25,7 @@ const APP_DIR = __DIR__;
 // Semantic version, MAJOR.MINOR.PATCH, bumped with every change (see
 // CHANGELOG.md): MAJOR when site owners must do something to upgrade, MINOR
 // for anything new, PATCH for fixes and small tweaks. Shown in the footer.
-const SITE_VERSION = '2.7.5';
+const SITE_VERSION = '2.8.0';
 
 // Credited in every site's footer: "© <year> global.ly", linking to the project.
 const PROJECT_NAME = 'global.ly';
@@ -105,6 +105,10 @@ function db(): PDO
         $pdo->exec('ALTER TABLE guests ADD COLUMN attendees TEXT');     // JSON list of names coming
         $pdo->exec('ALTER TABLE guests ADD COLUMN party_size INTEGER'); // for "Family" invitations
     }
+    if (!in_array('plus_names', $columns, true)) {
+        // Names guests give their plus-ones: {"Guest": "Sam", "Guest 2": ""}
+        $pdo->exec('ALTER TABLE guests ADD COLUMN plus_names TEXT');
+    }
     $pdo->exec('CREATE TABLE IF NOT EXISTS feedback (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         guest_id INTEGER,
@@ -173,6 +177,9 @@ function place_html(): string
 //   "Uncle Bob" -> [Uncle Bob]          "Sarah & Tom Jones" -> [Sarah, Tom Jones]
 //   "Sarah, Tom and Lily" -> 3 people   "Mr & Mrs Smith" -> [Mr Smith, Mrs Smith]
 //   "Bob + guest" / "Bob +1" -> [Bob, Guest]
+//   "Bob +2" / "Bob + 2 guests" / "Bob plus 2" -> [Bob, Guest, Guest 2]
+// Plus-ones are places ("Guest", "Guest 2"…) rather than names, so a reply
+// stays the same when a guest names them later (see plus_names()).
 // Returns [] for "The O'Brien Family" etc., where the number isn't known.
 function party_members(string $name): array
 {
@@ -184,17 +191,82 @@ function party_members(string $name): array
         return [trim($name)];
     }
     // "Mr & Mrs Smith": a lone title borrows the last person's surname.
-    $lastWords = preg_split('/\s+/', end($parts));
+    $people = array_values(array_filter($parts, fn($part) => plus_count($part) === 0));
+    $last = $people ? end($people) : '';
+    $lastWords = preg_split('/\s+/', $last);
     $surname = count($lastWords) > 1 ? end($lastWords) : '';
-    foreach ($parts as $i => $part) {
-        if (preg_match('/^(guest|plus one|one|1|invitad[oa]|acompañante|gast|begleitung|invité|invitée|manuhiri|gwestai|ضيف|مرافق|同伴|嘉宾|嘉賓)$/iu', $part)) {
-            $parts[$i] = 'Guest';
-        } elseif ($surname !== '' && $i < count($parts) - 1
-            && preg_match('/^(' . NAME_TITLES . ')\.?$/iu', $part)) {
-            $parts[$i] = $part . ' ' . $surname;
+    $members = [];
+    $places = 0;
+    foreach ($parts as $part) {
+        $plus = plus_count($part);
+        for ($n = 0; $n < $plus; $n++) {
+            $members[] = ++$places === 1 ? 'Guest' : 'Guest ' . $places;
+        }
+        if ($plus === 0) {
+            $members[] = $surname !== '' && $part !== $last && preg_match('/^(' . NAME_TITLES . ')\.?$/iu', $part)
+                ? $part . ' ' . $surname : $part;
         }
     }
-    return array_values($parts);
+    return $members;
+}
+
+// How many plus-ones one part of an invitation name stands for: "guest" or
+// "plus one" (in any of the site's languages) is 1, "2" or "3 guests" is 2
+// or 3 (at most 10), and anything else is a person (0).
+function plus_count(string $part): int
+{
+    if (preg_match('/^(guest|plus one|one|invitad[oa]|acompañante|gast|begleitung|invité|invitée|manuhiri|gwestai|ضيف|مرافق|同伴|嘉宾|嘉賓)$/iu', $part)) {
+        return 1;
+    }
+    if (preg_match('/^(\d{1,2})(\s+\p{L}+)?$/u', $part, $m) && (int)$m[1] >= 1 && (int)$m[1] <= 10) {
+        return (int)$m[1];
+    }
+    return 0;
+}
+
+// True for a plus-one's place in party_members(): "Guest", "Guest 2"…
+function is_plus_place(string $member): bool
+{
+    return (bool)preg_match('/^Guest( [0-9]+)?$/', $member);
+}
+
+// The names guests have given their plus-ones: [place => name].
+function plus_names(array $guest): array
+{
+    $names = json_decode((string)($guest['plus_names'] ?? ''), true);
+    $out = [];
+    foreach (is_array($names) ? $names : [] as $place => $name) {
+        if (is_string($name) && is_plus_place((string)$place)) {
+            $out[(string)$place] = $name;
+        }
+    }
+    return $out;
+}
+
+// A plus-one's name as typed: one line, at most 60 characters ('' for none).
+function clean_plus_name($name): string
+{
+    if (!is_string($name)) {
+        return '';
+    }
+    preg_match('/^.{0,60}/us', trim((string)preg_replace('/[\s\x00-\x1F\x7F]+/u', ' ', $name)), $m);
+    return trim($m[0] ?? '');
+}
+
+// Someone on an invitation as people should see them: their name, or for a
+// plus-one the name their host gave, otherwise "Guest" (or "Guest 2" when
+// there are several), in the current language.
+function person_label(array $guest, string $member): string
+{
+    if (!is_plus_place($member)) {
+        return $member;
+    }
+    $named = plus_names($guest)[$member] ?? '';
+    if ($named !== '') {
+        return $named;
+    }
+    $places = count(array_filter(party_members((string)$guest['name']), 'is_plus_place'));
+    return $places > 1 ? t('rsvp.plus_n', ['number' => number_text($member === 'Guest' ? 1 : (int)substr($member, 6))]) : t('rsvp.plus_one');
 }
 
 // Choices offered in the dietary picker. Guests can also add their own.
@@ -277,7 +349,7 @@ function dietary_summary(array $guest): string
             continue;
         }
         if (trim((string)($entry['needs'] ?? '')) !== '') {
-            $items[] = $entry['name'] . ': ' . $entry['needs'];
+            $items[] = person_label($guest, (string)$entry['name']) . ': ' . $entry['needs'];
         }
     }
     return implode('; ', $items);
@@ -352,7 +424,7 @@ function first_names(string $name): string
     }
     $pieces = preg_split(NAME_SEPARATORS, trim($name), -1, PREG_SPLIT_DELIM_CAPTURE);
     foreach ($pieces as $i => $piece) {
-        if ($i % 2 === 0 && ($split = person_surname($piece)) && $split[2]) {
+        if ($i % 2 === 0 && plus_count(trim($piece)) === 0 && ($split = person_surname($piece)) && $split[2]) {
             $pieces[$i] = $split[0];
         }
     }
@@ -368,7 +440,7 @@ function name_html(string $name): string
     }
     $html = '';
     foreach (preg_split(NAME_SEPARATORS, trim($name), -1, PREG_SPLIT_DELIM_CAPTURE) as $i => $piece) {
-        $split = $i % 2 === 0 ? person_surname($piece) : null;
+        $split = $i % 2 === 0 && plus_count(trim($piece)) === 0 ? person_surname($piece) : null;
         $html .= $split
             ? h($split[0]) . ($split[0] !== '' ? ' ' : '') . '<strong class="surname">' . h($split[1]) . '</strong>'
             : h($piece);
@@ -471,7 +543,28 @@ function greeting_name(array $guest): string
         return $typed;
     }
     $style = in_array($guest['greeting_style'] ?? '', ['full', 'first'], true) ? $guest['greeting_style'] : site_greeting_style();
-    return $style === 'first' ? first_names((string)$guest['name']) : (string)$guest['name'];
+    $name = without_plus_ones((string)$guest['name']);
+    return $style === 'first' ? first_names($name) : $name;
+}
+
+// The name without its plus-ones, for greetings: "Bob +2" -> "Bob",
+// "Sarah & Tom Jones + guest" -> "Sarah & Tom Jones". (Plus-ones come with
+// their host, so "Dear Bob +2" would read oddly.)
+function without_plus_ones(string $name): string
+{
+    if (is_family_name($name)) {
+        return trim($name);
+    }
+    // Pieces alternate person, separator, person… Keep each person with the
+    // separator before it, and drop plus-ones along with theirs.
+    $pieces = preg_split(NAME_SEPARATORS, trim($name), -1, PREG_SPLIT_DELIM_CAPTURE);
+    $out = '';
+    foreach ($pieces as $i => $piece) {
+        if ($i % 2 === 0 && plus_count(trim($piece)) === 0 && trim($piece) !== '') {
+            $out .= ($out === '' ? '' : $pieces[$i - 1]) . $piece;
+        }
+    }
+    return trim($out) !== '' ? trim($out) : trim($name);
 }
 
 // Splits a line from "Add invitations" into [name, emails]. The addresses

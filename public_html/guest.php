@@ -77,10 +77,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $dietary[] = ['name' => $label, 'needs' => implode(', ', clean_dietary_picks($answers[$i] ?? []))];
         }
         $notify = input($_POST, 'notify') === '1' ? 1 : 0;
-        db()->prepare('UPDATE guests SET attending = ?, attendees = ?, party_size = ?, dietary = ?, notify = ?, responded_at = CURRENT_TIMESTAMP,
-                       first_replied_at = COALESCE(first_replied_at, CURRENT_TIMESTAMP) WHERE id = ?')
+        // Plus-ones' names, as far as the guest knows them (any can be left blank).
+        $typed = is_array($_POST['plus_name'] ?? null) ? $_POST['plus_name'] : [];
+        $plusNames = [];
+        foreach ($members as $i => $member) {
+            if (is_plus_place($member)) {
+                $plusNames[$member] = clean_plus_name($typed[$i] ?? '');
+            }
+        }
+        db()->prepare('UPDATE guests SET attending = ?, attendees = ?, party_size = ?, dietary = ?, notify = ?, plus_names = ?,
+                       responded_at = CURRENT_TIMESTAMP, first_replied_at = COALESCE(first_replied_at, CURRENT_TIMESTAMP) WHERE id = ?')
             ->execute([$states[$choice], $coming === null ? null : json_encode($coming, JSON_UNESCAPED_UNICODE),
-                $partySize, json_encode($dietary, JSON_UNESCAPED_UNICODE), $notify, $guest['id']]);
+                $partySize, json_encode($dietary, JSON_UNESCAPED_UNICODE), $notify,
+                $plusNames ? json_encode($plusNames, JSON_UNESCAPED_UNICODE) : null, $guest['id']]);
         header('Location: /guest.php?saved=1#rsvp');
         exit;
     }
@@ -166,12 +175,21 @@ page_header(COUPLE_NAMES, has_photo() ? 'photo-bg guest-page' : 'guest-page');
       <?php if (count($members) > 1): ?>
       <fieldset class="coming">
         <legend><?= th('rsvp.who') ?></legend>
-        <?php foreach ($members as $i => $member): ?>
-          <label class="choice">
-            <input type="checkbox" name="coming[]" value="<?= $i ?>" data-person="<?= $i ?>"
-                   <?= in_array($member, $comingNow, true) ? 'checked' : '' ?>>
-            <span><?= h($member === 'Guest' ? t('rsvp.plus_one') : $member) ?></span>
-          </label>
+        <?php $plusNames = plus_names($guest); ?>
+        <?php foreach ($members as $i => $member): $isPlus = is_plus_place($member); ?>
+          <div class="person<?= $isPlus ? ' plus-person' : '' ?>">
+            <label class="choice">
+              <input type="checkbox" name="coming[]" value="<?= $i ?>" data-person="<?= $i ?>"
+                     <?= in_array($member, $comingNow, true) ? 'checked' : '' ?>>
+              <span data-person-label="<?= $i ?>"><?= h(person_label($guest, $member)) ?></span>
+            </label>
+            <?php if ($isPlus): $unnamed = person_label(['plus_names' => ''] + $guest, $member); ?>
+              <input type="text" class="plus-name" name="plus_name[<?= $i ?>]" value="<?= h($plusNames[$member] ?? '') ?>"
+                     maxlength="60" autocomplete="off" placeholder="<?= th('rsvp.plus_name') ?>"
+                     aria-label="<?= th('rsvp.plus_name_label', ['guest' => $unnamed]) ?>"
+                     data-person="<?= $i ?>" data-unnamed="<?= h($unnamed) ?>">
+            <?php endif; ?>
+          </div>
         <?php endforeach; ?>
       </fieldset>
       <?php elseif (!$members): ?>
@@ -193,7 +211,7 @@ page_header(COUPLE_NAMES, has_photo() ? 'photo-bg guest-page' : 'guest-page');
             $picked = array_values(array_filter(explode(', ', (string)($savedDiet[$i]['needs'] ?? ''))));
             $options = array_merge(DIETARY_OPTIONS, array_diff($picked, DIETARY_OPTIONS)); ?>
           <div class="diet-row" data-person="<?= $i ?>">
-            <label for="diet-<?= $i ?>"><?= h($members ? ($label === 'Guest' ? t('rsvp.plus_one') : $label) : t('rsvp.your_party')) ?></label>
+            <label for="diet-<?= $i ?>" data-person-label="<?= $i ?>"><?= h($members ? person_label($guest, $label) : t('rsvp.your_party')) ?></label>
             <!-- A plain multi-select; guest.js turns it into the chip picker. -->
             <select id="diet-<?= $i ?>" name="diet[<?= $i ?>][]" multiple class="diet-select"
                     data-placeholder="<?= th($members ? 'rsvp.diet_placeholder' : 'rsvp.diet_party_placeholder') ?>">

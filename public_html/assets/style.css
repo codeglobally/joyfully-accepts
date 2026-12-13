@@ -148,6 +148,14 @@ legend { margin-bottom: 12px; }
 .rsvp-form:not(:has(input[value="yes"]:checked)) .dietary,
 .rsvp-form:not(:has(input[value="yes"]:checked)) .coming { display: none; }
 .coming .choice input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent); margin: 0; }
+/* A plus-one's name, under their tick box, while they're ticked. */
+.plus-name {
+  display: block; width: 100%; margin: -2px 0 10px; padding: 10px 12px;
+  font: 0.95rem/1.4 var(--font); color: var(--ink);
+  background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+}
+.plus-name:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.plus-person:not(:has(input[type="checkbox"]:checked)) .plus-name { display: none; }
 .party-size {
   padding: 10px 12px;
   font: 1rem var(--font);
